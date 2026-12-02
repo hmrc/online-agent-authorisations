@@ -121,4 +121,44 @@ class AgentListsControllerISpec
       countAgentLists("AGENTCODE1").status mustBe FORBIDDEN
     }
   }
+
+  "POST /online-agent-authorisations/get-items" should {
+
+    lazy val getItemsUrl = s"http://localhost:$port/online-agent-authorisations/get-items"
+    val stubGetItemsUrl  = "/online-agent-authorisations-stub/get-items"
+
+    def getItems(agentId: String): WSResponse =
+      ws.url(getItemsUrl)
+        .withHttpHeaders("Authorization" -> "Bearer 123")
+        .post(Json.obj("agentId" -> agentId, "status" -> 1, "startCount" -> 0, "incCount" -> 30))
+        .futureValue
+
+    "return 200 and the page from the stub for a signed-in agent" in {
+      authReturns(agent)
+      wireMockServer.stubFor(
+        post(urlEqualTo(stubGetItemsUrl))
+          .withRequestBody(equalToJson("""{ "agentId": "AGENTCODE1", "status": 1, "startCount": 0, "incCount": 30 }"""))
+          .willReturn(okJson("""{ "totalItems": 2, "requests": [ { "authReqId": 42, "service": "SA", "status": 1 } ] }"""))
+      )
+
+      val response = getItems("AGENTCODE1")
+
+      response.status mustBe OK
+      (response.json \ "totalItems").as[Int] mustBe 2
+    }
+
+    "return 500 when the stub returns 500" in {
+      authReturns(agent)
+      wireMockServer.stubFor(post(urlEqualTo(stubGetItemsUrl)).willReturn(aResponse().withStatus(INTERNAL_SERVER_ERROR)))
+
+      getItems("AGENTCODE1").status mustBe INTERNAL_SERVER_ERROR
+    }
+
+    "return 403 when the agent ID is not the signed-in agent's" in {
+      authReturns(agent)
+
+      getItems("SOMEONEELSE").status mustBe FORBIDDEN
+      wireMockServer.verify(0, postRequestedFor(urlEqualTo(stubGetItemsUrl)))
+    }
+  }
 }

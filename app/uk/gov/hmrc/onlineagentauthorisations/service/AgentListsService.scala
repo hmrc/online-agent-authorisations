@@ -18,7 +18,7 @@ package uk.gov.hmrc.onlineagentauthorisations.service
 
 import uk.gov.hmrc.http.HeaderCarrier
 import uk.gov.hmrc.onlineagentauthorisations.connectors.OaaExbConnector
-import uk.gov.hmrc.onlineagentauthorisations.models.AgentListCounts
+import uk.gov.hmrc.onlineagentauthorisations.models.{AgentListCounts, GetItemsRequest, GetItemsResponse}
 
 import javax.inject.{Inject, Singleton}
 import scala.concurrent.Future
@@ -28,4 +28,7 @@ class AgentListsService @Inject()(oaaExb: OaaExbConnector) {
 
   def countAgentLists(agentCode: String)(implicit hc: HeaderCarrier): Future[AgentListCounts] =
     oaaExb.countAgentLists(agentCode)
+
+  def getItems(request: GetItemsRequest)(implicit hc: HeaderCarrier): Future[GetItemsResponse] =
+    oaaExb.getItems(request)
 }

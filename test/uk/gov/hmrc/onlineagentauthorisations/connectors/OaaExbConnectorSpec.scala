@@ -25,7 +25,7 @@ import play.api.inject.guice.GuiceApplicationBuilder
 import play.api.test.Helpers.*
 import uk.gov.hmrc.http.test.WireMockSupport
 import uk.gov.hmrc.http.{HeaderCarrier, UpstreamErrorResponse}
-import uk.gov.hmrc.onlineagentauthorisations.models.AgentListCounts
+import uk.gov.hmrc.onlineagentauthorisations.models.{AgentListCounts, AuthRequestItem, GetItemsRequest, GetItemsResponse}
 
 class OaaExbConnectorSpec extends AnyFreeSpec with Matchers with ScalaFutures with IntegrationPatience with WireMockSupport {
 
@@ -84,6 +84,43 @@ class OaaExbConnectorSpec extends AnyFreeSpec with Matchers with ScalaFutures wi
       wireMockServer.stubFor(post(urlEqualTo(stubUrl)).willReturn(okJson("""{ "unexpected": true }""")))
 
       connectorWithStub.countAgentLists("AGENTCODE1").failed.futureValue.getMessage.toLowerCase must include("unsubmitted")
+    }
+  }
+
+  "OaaExbConnector.getItems" - {
+
+    val request     = GetItemsRequest("AGENTCODE1", 1, 0, 30)
+    val requestJson = """{ "agentId": "AGENTCODE1", "status": 1, "startCount": 0, "incCount": 30 }"""
+    val pageJson    = """{ "totalItems": 2, "requests": [ { "authReqId": 42, "service": "SA", "status": 1 } ] }"""
+    val page        = GetItemsResponse(2, Seq(AuthRequestItem(42, "SA", 1)))
+
+    "must call the stub when stub-oaa-exb-enabled is true" in {
+      wireMockServer.stubFor(
+        post(urlEqualTo("/online-agent-authorisations-stub/get-items"))
+          .withRequestBody(equalToJson(requestJson))
+          .willReturn(okJson(pageJson))
+      )
+
+      connectorWithStub.getItems(request).futureValue mustBe page
+    }
+
+    "must call oaa-exb when stub-oaa-exb-enabled is false" in {
+      wireMockServer.stubFor(
+        post(urlEqualTo("/oaa-exb/get-items"))
+          .withRequestBody(equalToJson(requestJson))
+          .willReturn(okJson(pageJson))
+      )
+
+      connectorWithOaaExb.getItems(request).futureValue mustBe page
+    }
+
+    "must fail with an UpstreamErrorResponse when the downstream returns a 500" in {
+      wireMockServer.stubFor(post(urlEqualTo("/online-agent-authorisations-stub/get-items")).willReturn(aResponse().withStatus(INTERNAL_SERVER_ERROR)))
+
+      val error = connectorWithStub.getItems(request).failed.futureValue
+
+      error mustBe an[UpstreamErrorResponse]
+      error.asInstanceOf[UpstreamErrorResponse].statusCode mustBe INTERNAL_SERVER_ERROR
     }
   }
 }
