@@ -24,7 +24,7 @@ import org.scalatest.matchers.must.Matchers
 import org.scalatestplus.mockito.MockitoSugar
 import uk.gov.hmrc.http.{HeaderCarrier, UpstreamErrorResponse}
 import uk.gov.hmrc.onlineagentauthorisations.connectors.OaaExbConnector
-import uk.gov.hmrc.onlineagentauthorisations.models.AgentListCounts
+import uk.gov.hmrc.onlineagentauthorisations.models.{AgentListCounts, AuthRequestItem, GetItemsRequest, GetItemsResponse}
 
 import scala.concurrent.Future
 
@@ -52,6 +52,29 @@ class AgentListsServiceSpec extends AnyFreeSpec with Matchers with ScalaFutures 
           .thenReturn(Future.failed(UpstreamErrorResponse("boom", 500)))
 
         new AgentListsService(connector).countAgentLists("AGENTCODE1").failed.futureValue mustBe an[UpstreamErrorResponse]
+      }
+    }
+
+    "getItems" - {
+
+      val request  = GetItemsRequest("AGENTCODE1", 1, 0, 30)
+      val response = GetItemsResponse(2, Seq(AuthRequestItem(42, "SA", 1)))
+
+      "must delegate to the connector and return the page" in {
+        val connector = mock[OaaExbConnector]
+        when(connector.getItems(eqTo(request))(any[HeaderCarrier])).thenReturn(Future.successful(response))
+
+        new AgentListsService(connector).getItems(request).futureValue mustBe response
+
+        verify(connector, times(1)).getItems(eqTo(request))(any[HeaderCarrier])
+      }
+
+      "must propagate a failure from the connector" in {
+        val connector = mock[OaaExbConnector]
+        when(connector.getItems(any[GetItemsRequest])(any[HeaderCarrier]))
+          .thenReturn(Future.failed(UpstreamErrorResponse("boom", 500)))
+
+        new AgentListsService(connector).getItems(request).failed.futureValue mustBe an[UpstreamErrorResponse]
       }
     }
   }

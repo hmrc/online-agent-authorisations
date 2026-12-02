@@ -22,7 +22,7 @@ import play.api.libs.ws.JsonBodyWritables.*
 import uk.gov.hmrc.http.HttpReads.Implicits.*
 import uk.gov.hmrc.http.client.HttpClientV2
 import uk.gov.hmrc.http.{HeaderCarrier, StringContextOps}
-import uk.gov.hmrc.onlineagentauthorisations.models.{AgentListCounts, CountAgentListsRequest}
+import uk.gov.hmrc.onlineagentauthorisations.models.{AgentListCounts, CountAgentListsRequest, GetItemsRequest, GetItemsResponse}
 import uk.gov.hmrc.play.bootstrap.config.ServicesConfig
 
 import javax.inject.{Inject, Singleton}
@@ -47,6 +47,17 @@ class OaaExbConnector @Inject()(http: HttpClientV2, config: ServicesConfig)(impl
       .recoverWith {
         case NonFatal(e) =>
           logger.error(s"[OaaExbConnector][countAgentLists] failed: ${e.getMessage}")
+          Future.failed(e)
+      }
+
+  def getItems(request: GetItemsRequest)(implicit hc: HeaderCarrier): Future[GetItemsResponse] =
+    http
+      .post(url"$basePath/get-items")
+      .withBody(Json.toJson(request))
+      .execute[GetItemsResponse]
+      .recoverWith {
+        case NonFatal(e) =>
+          logger.error(s"[OaaExbConnector][getItems] failed: ${e.getMessage}")
           Future.failed(e)
       }
 }

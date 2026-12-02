@@ -27,7 +27,7 @@ import play.api.Application
 import play.api.inject.guice.GuiceApplicationBuilder
 import play.api.libs.json.{JsValue, Json}
 import uk.gov.hmrc.http.{HeaderCarrier, JsValidationException, UpstreamErrorResponse}
-import uk.gov.hmrc.onlineagentauthorisations.models.AgentListCounts
+import uk.gov.hmrc.onlineagentauthorisations.models.{AgentListCounts, AuthRequestItem, GetItemsRequest, GetItemsResponse}
 import uk.gov.hmrc.onlineagentauthorisations.utils.WireMockHelper
 
 class OaaExbConnectorISpec
@@ -226,6 +226,72 @@ class OaaExbConnectorISpec
 
         server.verify(1, postRequestedFor(urlPathEqualTo(stubUrl)))
         server.verify(0, getRequestedFor(anyUrl()))
+      }
+    }
+  
+    "getItems" - {
+
+      val stubGetItemsUrl   = "/online-agent-authorisations-stub/get-items"
+      val oaaExbGetItemsUrl = "/oaa-exb/get-items"
+      val itemsRequest      = GetItemsRequest(testAgentCode, 1, 0, 30)
+      val itemsRequestJson  = Json.obj("agentId" -> testAgentCode, "status" -> 1, "startCount" -> 0, "incCount" -> 30).toString()
+      val pageJson          = Json.obj(
+        "totalItems" -> 2,
+        "requests"   -> Json.arr(Json.obj("authReqId" -> 42, "service" -> "SA", "status" -> 1))
+      ).toString()
+
+      def stubGetItems(status: Int, body: String, url: String = stubGetItemsUrl): Unit =
+        server.stubFor(
+          post(urlPathEqualTo(url))
+            .withRequestBody(equalToJson(itemsRequestJson))
+            .willReturn(aResponse().withStatus(status).withHeader("Content-Type", "application/json").withBody(body))
+        )
+
+      "must return the page when the stub returns 200 OK" in {
+        stubGetItems(200, pageJson)
+
+        connector.getItems(itemsRequest).futureValue mustBe GetItemsResponse(2, Seq(AuthRequestItem(42, "SA", 1)))
+
+        server.verify(1, postRequestedFor(urlPathEqualTo(stubGetItemsUrl)).withRequestBody(equalToJson(itemsRequestJson)))
+      }
+
+      "must call oaa-exb instead of the stub when stub-oaa-exb-enabled is false" in {
+        stubGetItems(200, pageJson, url = oaaExbGetItemsUrl)
+
+        val oaaExbApp = new GuiceApplicationBuilder().configure(appConfig(stubEnabled = false)).build()
+
+        try {
+          oaaExbApp.injector.instanceOf[OaaExbConnector].getItems(itemsRequest).futureValue.totalItems mustBe 2
+
+          server.verify(1, postRequestedFor(urlPathEqualTo(oaaExbGetItemsUrl)))
+          server.verify(0, postRequestedFor(urlPathEqualTo(stubGetItemsUrl)))
+        } finally {
+          oaaExbApp.stop().futureValue
+        }
+      }
+
+      "must throw UpstreamErrorResponse when the stub returns 500 Internal Server Error" in {
+        stubGetItems(500, "Internal Server Error")
+
+        val result = connector.getItems(itemsRequest).failed.futureValue
+
+        result mustBe an[UpstreamErrorResponse]
+        result.asInstanceOf[UpstreamErrorResponse].statusCode mustBe 500
+      }
+
+      "must throw UpstreamErrorResponse when the stub returns 503 Service Unavailable" in {
+        stubGetItems(503, "Service Unavailable")
+
+        val result = connector.getItems(itemsRequest).failed.futureValue
+
+        result mustBe an[UpstreamErrorResponse]
+        result.asInstanceOf[UpstreamErrorResponse].statusCode mustBe 503
+      }
+
+      "must handle a JSON response with missing fields" in {
+        stubGetItems(200, Json.obj("requests" -> Json.arr()).toString())
+
+        connector.getItems(itemsRequest).failed.futureValue mustBe a[JsValidationException]
       }
     }
   }
