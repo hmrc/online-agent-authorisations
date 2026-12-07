@@ -18,10 +18,10 @@ package uk.gov.hmrc.onlineagentauthorisations.controllers
 
 import play.api.Logging
 import play.api.libs.json.{JsError, JsValue, Json}
-import play.api.mvc.{Action, ControllerComponents}
+import play.api.mvc.{Action, ControllerComponents, Result}
 import uk.gov.hmrc.http.UpstreamErrorResponse
 import uk.gov.hmrc.onlineagentauthorisations.controllers.actions.IdentifierAction
-import uk.gov.hmrc.onlineagentauthorisations.models.CountAgentListsRequest
+import uk.gov.hmrc.onlineagentauthorisations.models.{CountAgentListsRequest, GetItemsRequest}
 import uk.gov.hmrc.onlineagentauthorisations.service.AgentListsService
 import uk.gov.hmrc.play.bootstrap.backend.controller.BackendController
 
@@ -50,14 +50,35 @@ class AgentListsController @Inject()(
             service
               .countAgentLists(body.agentCode)
               .map(counts => Ok(Json.toJson(counts)))
-              .recover {
-                case u: UpstreamErrorResponse =>
-                  Status(u.statusCode)(Json.obj("message" -> u.message))
-                case NonFatal(t) =>
-                  logger.error("[AgentListsController][countAgentLists] failed", t)
-                  InternalServerError(Json.obj("message" -> "Unexpected error"))
-              }
+              .recover(downstreamError("countAgentLists"))
           }
       )
+  }
+
+  def getItems: Action[JsValue] = auth.async(parse.json) { implicit request =>
+    request.body
+      .validate[GetItemsRequest]
+      .fold(
+        errs =>
+          Future.successful(BadRequest(Json.obj("message" -> "Invalid payload", "errors" -> JsError.toJson(errs)))),
+        body =>
+          if (body.agentId != request.agentCode) {
+            logger.warn("[AgentListsController][getItems] agent ID in the request does not match the signed-in agent")
+            Future.successful(Forbidden(Json.obj("message" -> "Agent code does not match the signed-in agent")))
+          } else {
+            service
+              .getItems(body)
+              .map(items => Ok(Json.toJson(items)))
+              .recover(downstreamError("getItems"))
+          }
+      )
+  }
+
+  private def downstreamError(method: String): PartialFunction[Throwable, Result] = {
+    case u: UpstreamErrorResponse =>
+      Status(u.statusCode)(Json.obj("message" -> u.message))
+    case NonFatal(t) =>
+      logger.error(s"[AgentListsController][$method] failed", t)
+      InternalServerError(Json.obj("message" -> "Unexpected error"))
   }
 }

@@ -3,3 +3,4 @@
 GET        /hello-world             uk.gov.hmrc.onlineagentauthorisations.controllers.MicroserviceHelloWorldController.hello
 
 POST       /count-agent-lists       uk.gov.hmrc.onlineagentauthorisations.controllers.AgentListsController.countAgentLists
+POST       /get-items               uk.gov.hmrc.onlineagentauthorisations.controllers.AgentListsController.getItems
