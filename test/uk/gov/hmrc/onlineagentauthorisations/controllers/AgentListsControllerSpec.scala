@@ -29,7 +29,7 @@ import play.api.test.FakeRequest
 import play.api.test.Helpers.*
 import uk.gov.hmrc.http.{HeaderCarrier, UpstreamErrorResponse}
 import uk.gov.hmrc.onlineagentauthorisations.controllers.actions.FakeIdentifierAction
-import uk.gov.hmrc.onlineagentauthorisations.models.{AgentListCounts, AuthRequestItem, GetItemsRequest, GetItemsResponse}
+import uk.gov.hmrc.onlineagentauthorisations.models.{AddItemRequest, AddItemResponse, AgentListCounts, AuthRequestItem, GetItemsRequest, GetItemsResponse}
 import uk.gov.hmrc.onlineagentauthorisations.service.AgentListsService
 
 import scala.concurrent.{ExecutionContext, Future}
@@ -171,6 +171,75 @@ class AgentListsControllerSpec extends AnyFreeSpec with Matchers with MockitoSug
 
     "must return 500 for any other failure" in {
       val result = postItems(getItemsService(Future.failed(new RuntimeException("kaboom"))), validJson)
+
+      status(result) mustBe INTERNAL_SERVER_ERROR
+      (contentAsJson(result) \ "message").as[String] mustBe "Unexpected error"
+    }
+  }
+
+  "AgentListsController.addItem" - {
+
+    val validRequest = AddItemRequest(
+      "SA0001", "SA", Some("Joe SA"), 1, FakeIdentifierAction.agentCode, "UTR^1897676568|NINO^|POSTCODE^TF3 4ER|ABROADSIGNAL^N|",
+      "", "", None, 0, None, None, Some("test@example.com"), None, "cred-123"
+    )
+    val validJson = Json.toJson(validRequest)
+
+    def addItemService(result: Future[AddItemResponse]): AgentListsService = {
+      val service = mock[AgentListsService]
+      when(service.addItem(any[AddItemRequest])(any[HeaderCarrier])).thenReturn(result)
+      service
+    }
+
+    def postAddItem(service: AgentListsService, body: JsValue): Future[Result] =
+      controller(service).addItem(
+        FakeRequest(POST, "/add-item").withHeaders(CONTENT_TYPE -> JSON).withBody(body)
+      )
+
+    "must return 200 and the new request's ID for the signed-in agent" in {
+      val service = addItemService(Future.successful(AddItemResponse(42)))
+
+      val result = postAddItem(service, validJson)
+
+      status(result) mustBe OK
+      contentAsJson(result) mustBe Json.obj("authReqId" -> 42)
+      verify(service).addItem(eqTo(validRequest))(any[HeaderCarrier])
+    }
+
+    "must return 200 and pass on -1 for a duplicate" in {
+      val result = postAddItem(addItemService(Future.successful(AddItemResponse(-1))), validJson)
+
+      status(result) mustBe OK
+      contentAsJson(result) mustBe Json.obj("authReqId" -> -1)
+    }
+
+    "must return 400 when the payload is invalid" in {
+      val service = addItemService(Future.successful(AddItemResponse(42)))
+
+      val result = postAddItem(service, Json.obj("gwAgentId" -> FakeIdentifierAction.agentCode))
+
+      status(result) mustBe BAD_REQUEST
+      (contentAsJson(result) \ "message").as[String] mustBe "Invalid payload"
+      verify(service, never()).addItem(any[AddItemRequest])(any[HeaderCarrier])
+    }
+
+    "must return 403 when gwAgentId is not the signed-in agent's" in {
+      val service = addItemService(Future.successful(AddItemResponse(42)))
+
+      val result = postAddItem(service, Json.toJson(validRequest.copy(gwAgentId = "SOMEONEELSE")))
+
+      status(result) mustBe FORBIDDEN
+      verify(service, never()).addItem(any[AddItemRequest])(any[HeaderCarrier])
+    }
+
+    "must pass on the status of an upstream error" in {
+      val result = postAddItem(addItemService(Future.failed(UpstreamErrorResponse("unavailable", SERVICE_UNAVAILABLE))), validJson)
+
+      status(result) mustBe SERVICE_UNAVAILABLE
+    }
+
+    "must return 500 for any other failure" in {
+      val result = postAddItem(addItemService(Future.failed(new RuntimeException("kaboom"))), validJson)
 
       status(result) mustBe INTERNAL_SERVER_ERROR
       (contentAsJson(result) \ "message").as[String] mustBe "Unexpected error"

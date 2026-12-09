@@ -24,7 +24,7 @@ import org.scalatest.matchers.must.Matchers
 import org.scalatestplus.mockito.MockitoSugar
 import uk.gov.hmrc.http.{HeaderCarrier, UpstreamErrorResponse}
 import uk.gov.hmrc.onlineagentauthorisations.connectors.OaaExbConnector
-import uk.gov.hmrc.onlineagentauthorisations.models.{AgentListCounts, AuthRequestItem, GetItemsRequest, GetItemsResponse}
+import uk.gov.hmrc.onlineagentauthorisations.models.{AddItemRequest, AddItemResponse, AgentListCounts, AuthRequestItem, GetItemsRequest, GetItemsResponse}
 
 import scala.concurrent.Future
 
@@ -75,6 +75,38 @@ class AgentListsServiceSpec extends AnyFreeSpec with Matchers with ScalaFutures 
           .thenReturn(Future.failed(UpstreamErrorResponse("boom", 500)))
 
         new AgentListsService(connector).getItems(request).failed.futureValue mustBe an[UpstreamErrorResponse]
+      }
+    }
+
+    "addItem" - {
+
+      val request = AddItemRequest(
+        "SA0001", "SA", Some("Joe SA"), 1, "AGENTCODE1", "UTR^1897676568|NINO^|POSTCODE^TF3 4ER|ABROADSIGNAL^N|",
+        "", "", None, 0, None, None, Some("test@example.com"), None, "cred-123"
+      )
+
+      "must delegate to the connector and return the new request's ID" in {
+        val connector = mock[OaaExbConnector]
+        when(connector.addItem(eqTo(request))(any[HeaderCarrier])).thenReturn(Future.successful(AddItemResponse(42)))
+
+        new AgentListsService(connector).addItem(request).futureValue mustBe AddItemResponse(42)
+
+        verify(connector, times(1)).addItem(eqTo(request))(any[HeaderCarrier])
+      }
+
+      "must pass on -1 for a duplicate" in {
+        val connector = mock[OaaExbConnector]
+        when(connector.addItem(any[AddItemRequest])(any[HeaderCarrier])).thenReturn(Future.successful(AddItemResponse(-1)))
+
+        new AgentListsService(connector).addItem(request).futureValue mustBe AddItemResponse(-1)
+      }
+
+      "must propagate a failure from the connector" in {
+        val connector = mock[OaaExbConnector]
+        when(connector.addItem(any[AddItemRequest])(any[HeaderCarrier]))
+          .thenReturn(Future.failed(UpstreamErrorResponse("boom", 500)))
+
+        new AgentListsService(connector).addItem(request).failed.futureValue mustBe an[UpstreamErrorResponse]
       }
     }
   }
