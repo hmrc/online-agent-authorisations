@@ -25,7 +25,7 @@ import play.api.inject.guice.GuiceApplicationBuilder
 import play.api.test.Helpers.*
 import uk.gov.hmrc.http.test.WireMockSupport
 import uk.gov.hmrc.http.{HeaderCarrier, UpstreamErrorResponse}
-import uk.gov.hmrc.onlineagentauthorisations.models.{AgentListCounts, AuthRequestItem, GetItemsRequest, GetItemsResponse}
+import uk.gov.hmrc.onlineagentauthorisations.models.{AddItemRequest, AddItemResponse, AgentListCounts, AuthRequestItem, GetItemsRequest, GetItemsResponse}
 
 class OaaExbConnectorSpec extends AnyFreeSpec with Matchers with ScalaFutures with IntegrationPatience with WireMockSupport {
 
@@ -118,6 +118,48 @@ class OaaExbConnectorSpec extends AnyFreeSpec with Matchers with ScalaFutures wi
       wireMockServer.stubFor(post(urlEqualTo("/online-agent-authorisations-stub/get-items")).willReturn(aResponse().withStatus(INTERNAL_SERVER_ERROR)))
 
       val error = connectorWithStub.getItems(request).failed.futureValue
+
+      error mustBe an[UpstreamErrorResponse]
+      error.asInstanceOf[UpstreamErrorResponse].statusCode mustBe INTERNAL_SERVER_ERROR
+    }
+  }
+
+  "OaaExbConnector.addItem" - {
+
+    val request = AddItemRequest(
+      "SA0001", "SA", Some("Joe SA"), 1, "AGENTCODE1", "UTR^1897676568|NINO^|POSTCODE^TF3 4ER|ABROADSIGNAL^N|",
+      "", "", None, 0, None, None, Some("test@example.com"), None, "cred-123"
+    )
+    val requestJson =
+      """{ "irAgentRef": "SA0001", "service": "SA", "agentOwnRef": "Joe SA", "status": 1, "gwAgentId": "AGENTCODE1",
+        |  "knownFacts": "UTR^1897676568|NINO^|POSTCODE^TF3 4ER|ABROADSIGNAL^N|", "clientName": "", "authCode": "",
+        |  "expiryDate": null, "tryCount": 0, "batchId": null, "batchDate": null, "emailAddress": "test@example.com",
+        |  "channel": null, "userId": "cred-123" }""".stripMargin
+
+    "must call the stub when stub-oaa-exb-enabled is true" in {
+      wireMockServer.stubFor(
+        post(urlEqualTo("/online-agent-authorisations-stub/add-item"))
+          .withRequestBody(equalToJson(requestJson))
+          .willReturn(okJson("""{ "authReqId": 42 }"""))
+      )
+
+      connectorWithStub.addItem(request).futureValue mustBe AddItemResponse(42)
+    }
+
+    "must call oaa-exb when stub-oaa-exb-enabled is false" in {
+      wireMockServer.stubFor(
+        post(urlEqualTo("/oaa-exb/add-item"))
+          .withRequestBody(equalToJson(requestJson))
+          .willReturn(okJson("""{ "authReqId": -1 }"""))
+      )
+
+      connectorWithOaaExb.addItem(request).futureValue mustBe AddItemResponse(-1)
+    }
+
+    "must fail with an UpstreamErrorResponse when the downstream returns a 500" in {
+      wireMockServer.stubFor(post(urlEqualTo("/online-agent-authorisations-stub/add-item")).willReturn(aResponse().withStatus(INTERNAL_SERVER_ERROR)))
+
+      val error = connectorWithStub.addItem(request).failed.futureValue
 
       error mustBe an[UpstreamErrorResponse]
       error.asInstanceOf[UpstreamErrorResponse].statusCode mustBe INTERNAL_SERVER_ERROR

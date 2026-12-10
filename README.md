@@ -24,6 +24,27 @@ The service runs at http://localhost:20111/online-agent-authorisations
 - To run all tests and coverage: `sbt clean compile coverage test it/test coverageOff coverageReport`
 - To run the service in test-only mode: `sbt run -Dapplication.router=testOnlyDoNotUseInAppConf.Routes`
 
+## Endpoints
+
+All endpoints are under `/online-agent-authorisations` and take a JSON body.
+
+| Endpoint | Body | Response | Agent code field |
+|---|---|---|---|
+| `POST /count-agent-lists` | `{ "agentCode": "..." }` | `{ "unsubmitted": 2, "submitted": 3 }` | `agentCode` |
+| `POST /get-items` | `{ "agentId": "...", "status": 1, "startCount": 0, "incCount": 30 }` | `{ "totalItems": 2, "requests": [ { "authReqId": 42, "service": "SA", "status": 1 } ] }` | `agentId` |
+| `POST /add-item` | A new authorisation request (see below) | `{ "authReqId": 42 }`, or `{ "authReqId": -1 }` when the agent already has a request for the client | `gwAgentId` |
+
+The `add-item` body has every field present; empty optional fields are sent as `null`:
+
+```json
+{
+  "irAgentRef": "SA0001", "service": "SA", "agentOwnRef": "Joe SA", "status": 1, "gwAgentId": "V3264H",
+  "knownFacts": "UTR^1897676568|NINO^|POSTCODE^TF3 4ER|ABROADSIGNAL^N|", "clientName": "", "authCode": "",
+  "expiryDate": null, "tryCount": 0, "batchId": null, "batchDate": null, "emailAddress": "test@example.com",
+  "channel": null, "userId": "cred-123"
+}
+```
+
 ## Authentication
 
 Every endpoint uses `IdentifierAction` ([AuthenticatedIdentifierAction](app/uk/gov/hmrc/onlineagentauthorisations/controllers/actions/AuthenticatedIdentifierAction.scala)). It lets a request through when the user is signed in with the `Agent` affinity group and has an internal ID, credentials and an agent code.

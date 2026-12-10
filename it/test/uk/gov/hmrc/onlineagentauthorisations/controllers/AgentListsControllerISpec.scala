@@ -24,7 +24,7 @@ import org.scalatestplus.play.guice.GuiceOneServerPerSuite
 import play.api.Application
 import play.api.http.Status.*
 import play.api.inject.guice.GuiceApplicationBuilder
-import play.api.libs.json.{JsObject, Json}
+import play.api.libs.json.{JsNull, JsObject, Json}
 import play.api.libs.ws.{WSClient, WSResponse}
 import play.api.libs.ws.JsonBodyWritables.writeableOf_JsValue
 import uk.gov.hmrc.http.test.WireMockSupport
@@ -159,6 +159,81 @@ class AgentListsControllerISpec
 
       getItems("SOMEONEELSE").status mustBe FORBIDDEN
       wireMockServer.verify(0, postRequestedFor(urlEqualTo(stubGetItemsUrl)))
+    }
+  }
+
+  "POST /online-agent-authorisations/add-item" should {
+
+    lazy val addItemUrl = s"http://localhost:$port/online-agent-authorisations/add-item"
+    val stubAddItemUrl  = "/online-agent-authorisations-stub/add-item"
+
+    def addItemBody(gwAgentId: String): JsObject = Json.obj(
+      "irAgentRef"   -> "SA0001",
+      "service"      -> "SA",
+      "agentOwnRef"  -> "Joe SA",
+      "status"       -> 1,
+      "gwAgentId"    -> gwAgentId,
+      "knownFacts"   -> "UTR^1897676568|NINO^|POSTCODE^TF3 4ER|ABROADSIGNAL^N|",
+      "clientName"   -> "",
+      "authCode"     -> "",
+      "expiryDate"   -> JsNull,
+      "tryCount"     -> 0,
+      "batchId"      -> JsNull,
+      "batchDate"    -> JsNull,
+      "emailAddress" -> "test@example.com",
+      "channel"      -> JsNull,
+      "userId"       -> "cred-123"
+    )
+
+    def addItem(body: JsObject): WSResponse =
+      ws.url(addItemUrl)
+        .withHttpHeaders("Authorization" -> "Bearer 123")
+        .post(body)
+        .futureValue
+
+    "return 200 and the new request's ID from the stub for a signed-in agent" in {
+      authReturns(agent)
+      wireMockServer.stubFor(
+        post(urlEqualTo(stubAddItemUrl))
+          .withRequestBody(equalToJson(addItemBody("AGENTCODE1").toString))
+          .willReturn(okJson("""{ "authReqId": 42 }"""))
+      )
+
+      val response = addItem(addItemBody("AGENTCODE1"))
+
+      response.status mustBe OK
+      response.json mustBe Json.obj("authReqId" -> 42)
+    }
+
+    "return 200 and pass on -1 when the stub reports a duplicate" in {
+      authReturns(agent)
+      wireMockServer.stubFor(post(urlEqualTo(stubAddItemUrl)).willReturn(okJson("""{ "authReqId": -1 }""")))
+
+      val response = addItem(addItemBody("AGENTCODE1"))
+
+      response.status mustBe OK
+      response.json mustBe Json.obj("authReqId" -> -1)
+    }
+
+    "return 500 when the stub returns 500" in {
+      authReturns(agent)
+      wireMockServer.stubFor(post(urlEqualTo(stubAddItemUrl)).willReturn(aResponse().withStatus(INTERNAL_SERVER_ERROR)))
+
+      addItem(addItemBody("AGENTCODE1")).status mustBe INTERNAL_SERVER_ERROR
+    }
+
+    "return 403 when gwAgentId is not the signed-in agent's" in {
+      authReturns(agent)
+
+      addItem(addItemBody("SOMEONEELSE")).status mustBe FORBIDDEN
+      wireMockServer.verify(0, postRequestedFor(urlEqualTo(stubAddItemUrl)))
+    }
+
+    "return 400 when the body is invalid" in {
+      authReturns(agent)
+
+      addItem(addItemBody("AGENTCODE1") - "knownFacts").status mustBe BAD_REQUEST
+      wireMockServer.verify(0, postRequestedFor(urlEqualTo(stubAddItemUrl)))
     }
   }
 }

@@ -25,9 +25,9 @@ import org.scalatest.matchers.must.Matchers
 import org.scalatestplus.play.guice.GuiceOneAppPerSuite
 import play.api.Application
 import play.api.inject.guice.GuiceApplicationBuilder
-import play.api.libs.json.{JsValue, Json}
+import play.api.libs.json.{JsNull, JsValue, Json}
 import uk.gov.hmrc.http.{HeaderCarrier, JsValidationException, UpstreamErrorResponse}
-import uk.gov.hmrc.onlineagentauthorisations.models.{AgentListCounts, AuthRequestItem, GetItemsRequest, GetItemsResponse}
+import uk.gov.hmrc.onlineagentauthorisations.models.{AddItemRequest, AddItemResponse, AgentListCounts, AuthRequestItem, GetItemsRequest, GetItemsResponse}
 import uk.gov.hmrc.onlineagentauthorisations.utils.WireMockHelper
 
 class OaaExbConnectorISpec
@@ -292,6 +292,84 @@ class OaaExbConnectorISpec
         stubGetItems(200, Json.obj("requests" -> Json.arr()).toString())
 
         connector.getItems(itemsRequest).failed.futureValue mustBe a[JsValidationException]
+      }
+    }
+
+    "addItem" - {
+
+      val stubAddItemUrl   = "/online-agent-authorisations-stub/add-item"
+      val oaaExbAddItemUrl = "/oaa-exb/add-item"
+      val addItemRequest   = AddItemRequest(
+        "SA0001", "SA", Some("Joe SA"), 1, testAgentCode, "UTR^1897676568|NINO^|POSTCODE^TF3 4ER|ABROADSIGNAL^N|",
+        "", "", None, 0, None, None, Some("test@example.com"), None, "cred-123"
+      )
+      val addItemRequestJson = Json.obj(
+        "irAgentRef"   -> "SA0001",
+        "service"      -> "SA",
+        "agentOwnRef"  -> "Joe SA",
+        "status"       -> 1,
+        "gwAgentId"    -> testAgentCode,
+        "knownFacts"   -> "UTR^1897676568|NINO^|POSTCODE^TF3 4ER|ABROADSIGNAL^N|",
+        "clientName"   -> "",
+        "authCode"     -> "",
+        "expiryDate"   -> JsNull,
+        "tryCount"     -> 0,
+        "batchId"      -> JsNull,
+        "batchDate"    -> JsNull,
+        "emailAddress" -> "test@example.com",
+        "channel"      -> JsNull,
+        "userId"       -> "cred-123"
+      ).toString()
+
+      def stubAddItem(status: Int, body: String, url: String = stubAddItemUrl): Unit =
+        server.stubFor(
+          post(urlPathEqualTo(url))
+            .withRequestBody(equalToJson(addItemRequestJson))
+            .willReturn(aResponse().withStatus(status).withHeader("Content-Type", "application/json").withBody(body))
+        )
+
+      "must return the new request's ID when the stub returns 200 OK" in {
+        stubAddItem(200, Json.obj("authReqId" -> 42).toString())
+
+        connector.addItem(addItemRequest).futureValue mustBe AddItemResponse(42)
+
+        server.verify(1, postRequestedFor(urlPathEqualTo(stubAddItemUrl)).withRequestBody(equalToJson(addItemRequestJson)))
+      }
+
+      "must return -1 when the stub reports a duplicate" in {
+        stubAddItem(200, Json.obj("authReqId" -> -1).toString())
+
+        connector.addItem(addItemRequest).futureValue mustBe AddItemResponse(-1)
+      }
+
+      "must call oaa-exb instead of the stub when stub-oaa-exb-enabled is false" in {
+        stubAddItem(200, Json.obj("authReqId" -> 42).toString(), url = oaaExbAddItemUrl)
+
+        val oaaExbApp = new GuiceApplicationBuilder().configure(appConfig(stubEnabled = false)).build()
+
+        try {
+          oaaExbApp.injector.instanceOf[OaaExbConnector].addItem(addItemRequest).futureValue mustBe AddItemResponse(42)
+
+          server.verify(1, postRequestedFor(urlPathEqualTo(oaaExbAddItemUrl)))
+          server.verify(0, postRequestedFor(urlPathEqualTo(stubAddItemUrl)))
+        } finally {
+          oaaExbApp.stop().futureValue
+        }
+      }
+
+      "must throw UpstreamErrorResponse when the stub returns 500 Internal Server Error" in {
+        stubAddItem(500, "Internal Server Error")
+
+        val result = connector.addItem(addItemRequest).failed.futureValue
+
+        result mustBe an[UpstreamErrorResponse]
+        result.asInstanceOf[UpstreamErrorResponse].statusCode mustBe 500
+      }
+
+      "must handle a JSON response with missing fields" in {
+        stubAddItem(200, Json.obj().toString())
+
+        connector.addItem(addItemRequest).failed.futureValue mustBe a[JsValidationException]
       }
     }
   }

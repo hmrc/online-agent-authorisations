@@ -21,7 +21,7 @@ import play.api.libs.json.{JsError, JsValue, Json}
 import play.api.mvc.{Action, ControllerComponents, Result}
 import uk.gov.hmrc.http.UpstreamErrorResponse
 import uk.gov.hmrc.onlineagentauthorisations.controllers.actions.IdentifierAction
-import uk.gov.hmrc.onlineagentauthorisations.models.{CountAgentListsRequest, GetItemsRequest}
+import uk.gov.hmrc.onlineagentauthorisations.models.{AddItemRequest, CountAgentListsRequest, GetItemsRequest}
 import uk.gov.hmrc.onlineagentauthorisations.service.AgentListsService
 import uk.gov.hmrc.play.bootstrap.backend.controller.BackendController
 
@@ -70,6 +70,25 @@ class AgentListsController @Inject()(
               .getItems(body)
               .map(items => Ok(Json.toJson(items)))
               .recover(downstreamError("getItems"))
+          }
+      )
+  }
+
+  def addItem: Action[JsValue] = auth.async(parse.json) { implicit request =>
+    request.body
+      .validate[AddItemRequest]
+      .fold(
+        errs =>
+          Future.successful(BadRequest(Json.obj("message" -> "Invalid payload", "errors" -> JsError.toJson(errs)))),
+        body =>
+          if (body.gwAgentId != request.agentCode) {
+            logger.warn("[AgentListsController][addItem] gwAgentId in the request does not match the signed-in agent")
+            Future.successful(Forbidden(Json.obj("message" -> "Agent code does not match the signed-in agent")))
+          } else {
+            service
+              .addItem(body)
+              .map(added => Ok(Json.toJson(added)))
+              .recover(downstreamError("addItem"))
           }
       )
   }
